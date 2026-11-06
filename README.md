@@ -8,6 +8,17 @@ Each app on its own still comes as a browser edition.
 
 Website: https://getcadcraft.com. Every CadCraft repo: https://github.com/getcadcraft
 
+## Repository relationships
+
+Studio sits between app repos and desktop packaging:
+
+- Input app editions come from app repos such as `bimcraft` (browser editions).
+- `pack/suite.mjs` assembles those editions into one Studio suite folder.
+- `desktop-shell` then packages that suite into desktop builds (`build.mjs studio --edition ...`).
+- `language-packs` provides translation layers consumed by the packed apps and hub.
+
+If you already built an app edition locally, `pack/suite.mjs --editions <dir>` can reuse it instead of repacking.
+
 ```
 studio/
   hub/                  the hub (plain JS, no build step)
