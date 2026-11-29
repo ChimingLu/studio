@@ -82,10 +82,17 @@ final class AppBuilds
     public const PROPGRID_SCRIPT = '/assets/js/app-propgrid.js';
     public const PROPGRID_CSS = '/assets/css/app-propgrid.css';
     public static function propgrid(array $build): bool { return ($build['manifest']['propgrid'] ?? false) === true; }
-    public static function problems(array $build): bool { return false; }
+    // FX.43 Problems and the node editor, as devshell/stubs.php (0.12: render.php calls nodes(); keep in step).
+    public const PROBLEMS_SCRIPT = '/assets/js/app-problems.js';
+    public const PROBLEMS_MODULES = ['/assets/js/problems.js', '/assets/js/problems-pdf.js', '/assets/js/app-problems.js', '/assets/js/app-workspace-popout.js', '/assets/js/app-windows.js'];
+    public const PROBLEMS_CSS = '/assets/css/app-problems.css';
+    public static function problems(array $build): bool { return ($build['manifest']['problems'] ?? false) === true; }
+    public const NODES_SCRIPT = '/assets/js/app-nodes.js';
+    public const NODES_CSS = '/assets/css/app-nodes.css';
+    public static function nodes(array $build): bool { return ($build['manifest']['nodes'] ?? false) === true; }
     public const DEVICES_SCRIPT = '/assets/js/app-devices-ui.js';
     public static function devices(array $build): bool { return ($build['manifest']['devices'] ?? false) === true; }
-    public const EXTRA_KEYS = ['calc', 'reasons', 'totals', 'lessons', 'ai-suggest', 'ai-activity', 'ai-ask', 'access', 'fields'];
+    public const EXTRA_KEYS = ['calc', 'reasons', 'totals', 'lessons', 'ai-suggest', 'ai-activity', 'ai-ask', 'access', 'fields', 'engines', 'docinfo'];   // not 'teamwork' (FX.43)
     public const EXTRA_CSS = '/assets/css/app-tools.css';
     public static function extras(array $build): array { return array_values(array_filter(self::EXTRA_KEYS, fn($k) => ($build['manifest'][$k] ?? false) === true)); }
     public static function extraScript(string $key): string { return '/assets/js/app-' . $key . '.js'; }
