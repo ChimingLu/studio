@@ -41,7 +41,8 @@
   <span class="studio-bar-tag" data-t="{{EDITION_KEY}}"></span>
   <span class="studio-bar-tag studio-bar-ver" data-t="{{VERSION_KEY}}">{{VERSION}}</span>
   <span class="studio-bar-gap"></span>
-  <span class="studio-bar-avatar" data-bar-avatar hidden></span>
+  <button type="button" class="studio-bar-avatar" data-bar-avatar data-open-account hidden></button>
+  <button type="button" class="studio-bar-btn" data-bar-signin data-open-account hidden><i class="bi bi-person-circle" aria-hidden="true"></i><span data-t="account.signin"></span></button>
   <button type="button" class="studio-bar-btn" data-open-file data-t-title="open.title"><i class="bi bi-folder2-open" aria-hidden="true"></i><span data-t="open.button"></span></button>
   <button type="button" class="studio-bar-btn" data-open-help data-t-title="help.title"><i class="bi bi-question-circle" aria-hidden="true"></i><span data-t="help.button"></span></button>
   <button type="button" class="studio-bar-btn" data-open-settings data-t-title="settings.title"><i class="bi bi-gear" aria-hidden="true"></i><span data-t="settings.button"></span></button>
@@ -103,25 +104,7 @@
         <span class="studio-hint" data-undo-what></span>
       </div>
     </section>
-    <section class="studio-card studio-feature" data-feature="ai" aria-labelledby="studio-feat-ai-h">
-      <h2 id="studio-feat-ai-h" class="studio-h"><i class="bi bi-stars" aria-hidden="true"></i> <span data-t="feature.ai.title"></span></h2>
-      <p data-t="feature.ai.body"></p>
-      <a class="studio-btn studio-btn-line studio-btn-sm" href="#/ai" data-t="feature.configure"></a>
-    </section>
-    <section class="studio-card studio-feature" data-feature="machines" aria-labelledby="studio-feat-machines-h">
-      <h2 id="studio-feat-machines-h" class="studio-h"><i class="bi bi-printer" aria-hidden="true"></i> <span data-t="window.machines.title"></span></h2>
-      <p data-t="feature.machines.body"></p>
-      <a class="studio-btn studio-btn-line studio-btn-sm" href="#/machines" data-t="feature.configure"></a>
-    </section>
-    <section class="studio-card studio-feature" data-feature="standards" aria-labelledby="studio-feat-standards-h">
-      <h2 id="studio-feat-standards-h" class="studio-h"><i class="bi bi-journal-check" aria-hidden="true"></i> <span data-t="standards.title"></span></h2>
-      <p data-t="feature.standards.body"></p>
-      <a class="studio-btn studio-btn-line studio-btn-sm" href="#/standards" data-t="feature.configure"></a>
-    </section>
-    <section class="studio-card" data-account aria-labelledby="studio-acct-h" hidden>
-      <h2 id="studio-acct-h" class="studio-h" data-t="account.title"></h2>
-      <div data-account-body></div>
-    </section>
+    <!-- SD.2 (owner 2026-11-24): the account, AI, machines and firm standards cards live in Settings › Studio, not here. -->
     <section class="studio-card" data-offline hidden aria-labelledby="studio-off-h">
       <h2 id="studio-off-h" class="studio-h" data-t="offline.title"></h2>
       <p data-offline-state data-t="offline.body"></p>
@@ -142,12 +125,82 @@
   </aside>
 </main>
 
-<div id="page" class="studio-page" data-page hidden tabindex="-1">
-  <section class="studio-pg" data-pg="ai" hidden aria-labelledby="studio-pg-ai-h">
-  <a class="studio-btn studio-btn-line studio-btn-sm studio-back" href="#/"><i class="bi bi-chevron-left" aria-hidden="true"></i> <span data-t="page.back"></span></a>
-    <h2 id="studio-pg-ai-h" class="studio-h studio-pg-title" data-t="feature.ai.title"></h2>
+<footer class="studio-foot">
+  <p data-t="foot.line"></p>
+</footer>
+
+<div class="studio-dropveil" aria-hidden="true"><span data-t="drop.veil"></span></div>
+
+<dialog class="studio-dialog" data-ask aria-labelledby="studio-ask-h">
+  <h2 id="studio-ask-h" class="studio-h" data-ask-title></h2>
+  <div class="studio-ask-apps" data-ask-apps></div>
+  <label class="studio-check"><input type="checkbox" data-ask-always> <span data-ask-always-label></span></label>
+  <div class="studio-btnrow"><button type="button" class="studio-btn studio-btn-line" data-ask-cancel data-t="dialog.cancel"></button></div>
+</dialog>
+
+<dialog class="studio-dialog" data-confirm aria-labelledby="studio-confirm-h">
+  <h2 id="studio-confirm-h" class="studio-h" data-confirm-title></h2>
+  <p data-confirm-body></p>
+  <div class="studio-btnrow"><button type="button" class="studio-btn studio-btn-line" data-confirm-cancel data-t="dialog.cancel"></button>
+    <button type="button" class="studio-btn studio-btn-plot" data-confirm-go></button></div>
+</dialog>
+
+<dialog class="studio-dialog studio-dialog-set" data-settings aria-labelledby="studio-set-h">
+  <div class="studio-dialog-head"><h2 id="studio-set-h" class="studio-h" data-t="settings.title"></h2><button type="button" class="studio-x" data-close data-t-label="dialog.close"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
+  <div class="studio-tabs" role="tablist" data-set-tabs aria-label="Settings">
+    <button type="button" role="tab" id="studio-tab-global" aria-controls="studio-pane-global" aria-selected="true" data-set-tab="global" data-t="settings.tab.global"></button>
+    <button type="button" role="tab" id="studio-tab-studio" aria-controls="studio-pane-studio" aria-selected="false" tabindex="-1" data-set-tab="studio" data-t="settings.tab.studio"></button>
+  </div>
+  <section class="studio-pane" id="studio-pane-global" role="tabpanel" aria-labelledby="studio-tab-global" data-set-pane="global">
+  <fieldset class="studio-fieldset">
+    <legend data-t="settings.theme"></legend>
+    <label class="studio-check"><input type="radio" name="space" value="paper"> <span data-t="settings.theme.paper"></span></label>
+    <label class="studio-check"><input type="radio" name="space" value="model"> <span data-t="settings.theme.model"></span></label>
+    <label class="studio-check"><input type="radio" name="space" value="system"> <span data-t="settings.theme.system"></span></label>
+    <p class="studio-hint" data-t="settings.theme.hint"></p>
+  </fieldset>
+  <fieldset class="studio-fieldset">
+    <legend data-t="settings.lang"></legend>
+    <select class="select-cc studio-select" data-set-lang data-t-label="settings.lang"></select>
+    <p class="studio-hint" data-t="settings.lang.hint"></p>
+  </fieldset>
+  <fieldset class="studio-fieldset" data-set-input-set>
+    <legend data-t="settings.input"></legend>
+    <select class="select-cc studio-select" data-set-input data-t-label="settings.input"></select>
+    <p class="studio-hint" data-t="settings.input.hint"></p>
+  </fieldset>
+  <fieldset class="studio-fieldset" data-set-ui-set>
+    <legend data-t="settings.ui"></legend>
+    <select class="select-cc studio-select" data-set-ui data-t-label="settings.ui"></select>
+    <p class="studio-hint" data-t="settings.ui.hint"></p>
+  </fieldset>
+  <fieldset class="studio-fieldset" data-set-layout-set>
+    <legend data-t="settings.layout"></legend>
+    <button type="button" class="studio-btn studio-btn-line studio-btn-sm" data-set-layout-reset data-t="settings.layout.reset"></button>
+    <p class="studio-hint" data-t="settings.layout.hint"></p>
+  </fieldset>
+  </section>
+  <section class="studio-pane" id="studio-pane-studio" role="tabpanel" aria-labelledby="studio-tab-studio" data-set-pane="studio" hidden>
+  <!-- SD.2 (owner 2026-11-24): Studio's own settings in one place, with a list on the left as the apps' Settings have: General, then the
+       cards that were in the hub's side panel (Your account, AI in Studio, Machines, Firm standards). hub.js hides a section this computer
+       cannot use. The old addresses #/ai, #/machines, #/standards (and #/account) open the dialog on that section. -->
+  <div class="studio-set-split">
+  <nav class="studio-set-nav" data-set-nav data-t-label="settings.sections">
+    <button type="button" class="studio-set-navbtn" data-set-sec="general" aria-current="true"><i class="bi bi-sliders" aria-hidden="true"></i> <span data-t="settings.sec.general"></span></button>
+    <button type="button" class="studio-set-navbtn" data-set-sec="account"><i class="bi bi-person-circle" aria-hidden="true"></i> <span data-t="account.title"></span></button>
+    <button type="button" class="studio-set-navbtn" data-set-sec="ai"><i class="bi bi-stars" aria-hidden="true"></i> <span data-t="feature.ai.title"></span></button>
+    <button type="button" class="studio-set-navbtn" data-set-sec="machines"><i class="bi bi-printer" aria-hidden="true"></i> <span data-t="window.machines.title"></span></button>
+    <button type="button" class="studio-set-navbtn" data-set-sec="standards"><i class="bi bi-journal-check" aria-hidden="true"></i> <span data-t="standards.title"></span></button>
+  </nav>
+  <div class="studio-set-secs">
+  <div class="studio-set-sec" data-set-secpane="account" hidden>
+    <section class="studio-card" data-account aria-labelledby="studio-acct-h" hidden>
+      <h2 id="studio-acct-h" class="studio-h" data-t="account.title"></h2>
+      <div data-account-body></div>
+    </section>
+  </div>
+  <div class="studio-set-sec" data-set-secpane="ai" hidden>
     <p class="studio-lead" data-t="feature.ai.body"></p>
-    <div class="studio-pg-stack">
     <details class="studio-card studio-collapse" data-askkey data-collapse="askkey" hidden open>
       <summary class="studio-collapse-sum"><h2 id="studio-askkey-h" class="studio-h" data-t="askkey.title"></h2></summary>
       <div class="studio-collapse-body">
@@ -172,62 +225,22 @@
       <h2 id="studio-assist-h" class="studio-h" data-t="assist.title"></h2>
       <div data-assist-body></div>
     </section>
-    </div>
-  </section>
-  <section class="studio-pg" data-pg="machines" hidden>
-  <a class="studio-btn studio-btn-line studio-btn-sm studio-back" href="#/"><i class="bi bi-chevron-left" aria-hidden="true"></i> <span data-t="page.back"></span></a>
-    <div class="studio-pg-stack">
+  </div>
+  <div class="studio-set-sec" data-set-secpane="machines" hidden>
+    <p class="studio-lead" data-t="feature.machines.body"></p>
     <section class="studio-card" data-machines hidden aria-labelledby="studio-machines-h">
       <h2 id="studio-machines-h" class="studio-h" data-t="window.machines.title"></h2>
       <div data-machines-body></div>
     </section>
-    </div>
-  </section>
-  <section class="studio-pg" data-pg="standards" hidden>
-  <a class="studio-btn studio-btn-line studio-btn-sm studio-back" href="#/"><i class="bi bi-chevron-left" aria-hidden="true"></i> <span data-t="page.back"></span></a>
-    <div class="studio-pg-stack">
+  </div>
+  <div class="studio-set-sec" data-set-secpane="standards" hidden>
+    <p class="studio-lead" data-t="feature.standards.body"></p>
     <section class="studio-card" data-standards aria-labelledby="studio-standards-h">
       <h2 id="studio-standards-h" class="studio-h" data-t="standards.title"></h2>
       <div data-standards-body></div>
     </section>
-    </div>
-  </section>
-</div>
-
-<footer class="studio-foot">
-  <p data-t="foot.line"></p>
-</footer>
-
-<div class="studio-dropveil" aria-hidden="true"><span data-t="drop.veil"></span></div>
-
-<dialog class="studio-dialog" data-ask aria-labelledby="studio-ask-h">
-  <h2 id="studio-ask-h" class="studio-h" data-ask-title></h2>
-  <div class="studio-ask-apps" data-ask-apps></div>
-  <label class="studio-check"><input type="checkbox" data-ask-always> <span data-ask-always-label></span></label>
-  <div class="studio-btnrow"><button type="button" class="studio-btn studio-btn-line" data-ask-cancel data-t="dialog.cancel"></button></div>
-</dialog>
-
-<dialog class="studio-dialog" data-confirm aria-labelledby="studio-confirm-h">
-  <h2 id="studio-confirm-h" class="studio-h" data-confirm-title></h2>
-  <p data-confirm-body></p>
-  <div class="studio-btnrow"><button type="button" class="studio-btn studio-btn-line" data-confirm-cancel data-t="dialog.cancel"></button>
-    <button type="button" class="studio-btn studio-btn-plot" data-confirm-go></button></div>
-</dialog>
-
-<dialog class="studio-dialog" data-settings aria-labelledby="studio-set-h">
-  <div class="studio-dialog-head"><h2 id="studio-set-h" class="studio-h" data-t="settings.title"></h2><button type="button" class="studio-x" data-close data-t-label="dialog.close"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
-  <fieldset class="studio-fieldset">
-    <legend data-t="settings.theme"></legend>
-    <label class="studio-check"><input type="radio" name="space" value="paper"> <span data-t="settings.theme.paper"></span></label>
-    <label class="studio-check"><input type="radio" name="space" value="model"> <span data-t="settings.theme.model"></span></label>
-    <label class="studio-check"><input type="radio" name="space" value="system"> <span data-t="settings.theme.system"></span></label>
-    <p class="studio-hint" data-t="settings.theme.hint"></p>
-  </fieldset>
-  <fieldset class="studio-fieldset">
-    <legend data-t="settings.lang"></legend>
-    <select class="select-cc studio-select" data-set-lang data-t-label="settings.lang"></select>
-    <p class="studio-hint" data-t="settings.lang.hint"></p>
-  </fieldset>
+  </div>
+  <div class="studio-set-sec" data-set-secpane="general">
   <fieldset class="studio-fieldset">
     <legend data-t="settings.news"></legend>
     <label class="studio-check"><input type="checkbox" data-set-news> <span data-t="settings.news.label"></span></label>
@@ -245,21 +258,6 @@
     <div data-set-types></div>
     <button type="button" class="studio-btn studio-btn-line studio-btn-sm" data-set-forget data-t="settings.types.forget"></button>
   </fieldset>
-  <fieldset class="studio-fieldset" data-set-input-set>
-    <legend data-t="settings.input"></legend>
-    <select class="select-cc studio-select" data-set-input data-t-label="settings.input"></select>
-    <p class="studio-hint" data-t="settings.input.hint"></p>
-  </fieldset>
-  <fieldset class="studio-fieldset" data-set-ui-set>
-    <legend data-t="settings.ui"></legend>
-    <select class="select-cc studio-select" data-set-ui data-t-label="settings.ui"></select>
-    <p class="studio-hint" data-t="settings.ui.hint"></p>
-  </fieldset>
-  <fieldset class="studio-fieldset" data-set-layout-set>
-    <legend data-t="settings.layout"></legend>
-    <button type="button" class="studio-btn studio-btn-line studio-btn-sm" data-set-layout-reset data-t="settings.layout.reset"></button>
-    <p class="studio-hint" data-t="settings.layout.hint"></p>
-  </fieldset>
   <fieldset class="studio-fieldset" data-set-updates>
     <legend data-t="settings.updates"></legend>
     <div data-upd></div>
@@ -270,6 +268,10 @@
     <p class="studio-hint" data-t="settings.legal.trademarks"></p>
     <p class="studio-hint"><a href="https://getcadcraft.com/legal/terms" target="_blank" rel="noopener noreferrer" data-t="settings.legal.terms"></a> · <a href="https://getcadcraft.com/legal/privacy" target="_blank" rel="noopener noreferrer" data-t="settings.legal.privacy"></a></p>
   </fieldset>
+  </div>
+  </div>
+  </div>
+  </section>
 </dialog>
 
 <dialog class="studio-dialog studio-dialog-wide" data-help aria-labelledby="studio-help-h">

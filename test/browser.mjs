@@ -10,7 +10,7 @@
 // test drawings (the site's fixtures/).
 import fs from 'node:fs';
 import path from 'node:path';
-import { serve, chromium, SUITE, SITE, need, ok, section, done } from './lib.mjs';
+import { serve, hubOverlay, chromium, SUITE, SITE, need, ok, section, done } from './lib.mjs';
 
 const args = process.argv.slice(2);
 const BUILD = args.includes('--build') ? args[args.indexOf('--build') + 1] : 'dev';
@@ -24,7 +24,7 @@ const APPS = suite.apps.map((a) => a.slug);
 const DWG = fs.readFileSync(path.join(SITE, 'fixtures/dwg/kitchen-equipment.dwg'));
 const PDF = fs.readFileSync(path.join(SITE, 'fixtures/pdf/kitchen-plan-sheet.pdf'));
 
-const srv = await serve(DIR);
+const srv = await serve(DIR, undefined, { overlay: args.includes('--hub-src') ? hubOverlay(DIR) : null });   // --hub-src: this checkout's hub over that suite (lib.mjs)
 const browser = await chromium();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 } });
 const problems = [];
@@ -53,6 +53,9 @@ await ctx.route(asRelease, async (route) => {
   route.fulfill({ response: r, body: (await r.text()).replace('"build":"dev"', '"build":"0.4"') });
 });
 const hub = await ctx.newPage();
+// 0.12: Settings has the Global and Studio tabs (FX.473) and Studio has its sections (SD.2); the news switch, file types and the rest are in
+// Studio › General. A hub packed before 0.12 has neither: the clicks are skipped there.
+const openStudioSettings = async (hub) => { await hub.click('[data-open-settings]'); await hub.click('[data-set-tab="studio"]', { timeout: 1500 }).catch(() => {}); await hub.click('[data-set-sec="general"]', { timeout: 1500 }).catch(() => {}); };
 const shot = async (p, n) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, n + '.png'), fullPage: n.startsWith('hub') }); };
 
 /** Drop files (name → bytes) on the hub, the way a person would. */
@@ -111,7 +114,7 @@ try {
   await hub.waitForFunction(() => /Offline: these are the posts/.test(document.querySelector('[data-site-news]').textContent), null, { timeout: 8000 }).catch(() => {});
   ok(/Offline: these are the posts/.test(await hub.textContent('[data-site-news]')) && (await hub.textContent('[data-site-news]')).includes('Studio Live is here'), 'a day later with the network cut: the kept posts, marked offline');
   site.down = false;
-  await hub.click('[data-open-settings]');
+  await openStudioSettings(hub);
   ok(await hub.isChecked('[data-set-news]'), 'Settings: "Get news from getcadcraft.com" is on by default');
   await hub.uncheck('[data-set-news]');
   await hub.click('[data-settings] [data-close]');
@@ -121,7 +124,7 @@ try {
   await hub.waitForSelector('html.studio-ready');
   await hub.waitForTimeout(500);
   ok(site.calls.length === before && await hub.$eval('[data-site-news]', (n) => n.hidden), 'and nothing is asked of the site after that');
-  await hub.click('[data-open-settings]');
+  await openStudioSettings(hub);
   await hub.check('[data-set-news]');
   await hub.click('[data-settings] [data-close]');
   await shot(hub, 'hub-news');
@@ -143,7 +146,7 @@ try {
   await hub.waitForSelector('html.studio-ready');
   await hub.waitForTimeout(400);
   ok(await hub.$eval('[data-news-card]', (n) => n.hidden), 'still away after a restart (nothing newer)');
-  await hub.click('[data-open-settings]');
+  await openStudioSettings(hub);
   ok(await hub.isVisible('[data-news-show]'), 'Settings › News: "Show What\'s new again"');
   await hub.click('[data-news-show]');
   await hub.click('[data-settings] [data-close]');
@@ -244,13 +247,14 @@ try {
   ok(r[1] === (APPS.includes('bimcraft') ? 'bimcraft' : APPS.includes('detailcraft') ? 'detailcraft' : null) && r[2] === (APPS.includes('civilcraft') ? 'civilcraft' : null), '.ifc → BimCraft, .landxml → CivilCraft (as far as the suite holds them)');
 
   section('Settings: "always use", theme for every window');
-  await hub.click('[data-open-settings]');
+  await openStudioSettings(hub);
   const sel = await hub.$('[data-always="pdf"]');
   if (sel) {
     ok((await sel.inputValue()) === (APPS.includes('takeoffcraft') ? 'markupcraft' : ''), 'Settings shows the remembered PDF choice');
     await hub.click('[data-set-forget]');
     ok((await hub.inputValue('[data-always="pdf"]')) === '', '"Forget my choices" clears it');
   } else ok(!APPS.includes('takeoffcraft'), 'no PDF question in a suite with one PDF app: no PDF setting');
+  await hub.click('[data-set-tab="global"]', { timeout: 1500 }).catch(() => {});   // 0.12: the theme is on the Global tab (FX.473)
   await hub.check('input[name="space"][value="model"]');
   ok((await hub.getAttribute('html', 'data-space')) === 'model', 'theme Model in the hub');
   await hub.click('[data-settings] [data-close]');

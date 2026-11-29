@@ -70,11 +70,34 @@ async function call(request, method, path, body, contentType) {
   throw new CloudError(String(code), status, { json, retryAfter: Number(res.headers && (res.headers['retry-after'] || res.headers['Retry-After'])) || null });
 }
 
-export function cloudClient(cloud) {
+/**
+ * SD.1 (owner 2026-11-24): the website pages the account card opens (Manage account, Teams, License and billing) open signed in as
+ * Studio's account. Studio asks the site for a one-time address for one of these pages (POST /api/v1/me/web-link {path}, Studio's own
+ * sign-in, the hub window only: desktop-shell account.rs) and opens that; the site asks "Continue as <name>?" before it signs the browser
+ * in. WEB_LINK_PATHS = the only pages it is asked for; webLinkUrl() takes only an address on the site's own /continue/<token>.
+ */
+export const WEB_LINK_PATHS = /^\/(?:account(?:\/add-app|\/license)?|teams\/new|teams\/[a-z0-9-]{1,80}(?:\/licenses)?)$/;
+const CONTINUE_RE = /^\/continue\/[A-Za-z0-9_-]{32,64}$/;
+export function webLinkUrl(data, site) {
+  const raw = data && typeof data.url === 'string' ? data.url : '';
+  let u;
+  try { u = new URL(raw); } catch { return null; }
+  const s = new URL(site);
+  if (u.protocol !== 'https:' || u.origin !== s.origin || !CONTINUE_RE.test(u.pathname) || u.search || u.hash || u.username || u.password) return null;
+  return u.href;
+}
+
+export function cloudClient(cloud, { site = 'https://getcadcraft.com' } = {}) {
   const request = cloud && typeof cloud.request === 'function' ? cloud.request : null;
   if (!request) throw new Error('cloud: no request function');
   const q = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&');
   return {
+    /** SD.1: a one-time signed-in address for one of the account card's pages, or null (the site does not offer it: open the page as before). */
+    async webLink(path) {
+      if (!WEB_LINK_PATHS.test(String(path || ''))) throw new CloudError('invalid');
+      const r = await call(request, 'POST', '/api/v1/me/web-link', new TextEncoder().encode(JSON.stringify({ path })), 'application/json');
+      return webLinkUrl(r.data, site);
+    },
     async me() { return (await call(request, 'GET', '/api/v1/me')).data; },
     async status() { return (await call(request, 'GET', '/api/v1/sync/status')).data; },
     async drawings(workspace, { app, since } = {}) {
@@ -121,6 +144,8 @@ export function cardModel(status, { workspace = null, me = null } = {}) {
   const pick = ws.find((w) => w.uuid === workspace) || ws.find((w) => w.cloud_open) || ws[0] || null;
   return {
     user: { name: String(status.user.name || ''), email: String(status.user.email || ''), verified: !!status.user.email_verified },
+    // 0.12: the teams this account is in, with their page slugs (the account card's Teams button: one team goes to it, none offers a new one)
+    teams: ws.filter((w) => w && w.kind === 'team').map((w) => ({ uuid: w.uuid, name: String(w.name || ''), slug: slugOf(w, me) })),
     workspaces: ws.map((w) => ({ uuid: w.uuid, name: String(w.name || ''), kind: w.kind, role: w.role, apps: Array.isArray(w.apps) ? w.apps : [], open: !!w.cloud_open })),
     workspace: pick ? {
       uuid: pick.uuid, name: String(pick.name || ''), kind: pick.kind, slug: slugOf(pick, me), apps: Array.isArray(pick.apps) ? pick.apps : [], open: !!pick.cloud_open,

@@ -293,7 +293,7 @@ if (!icons) die('no Bootstrap Icons in the editions');
 const hubFiles = ['index.html', 'favicon.svg', 'assets/css/tokens.css', 'assets/js/i18n.js', ...HUB_FILES.map((f) => 'hub/' + f), 'hub/host.js', 'hub/clients.mjs', 'hub/hosted-client.mjs', 'hub/ai-standards.js', 'hub/ai-activity.js', 'hub/packs.mjs', 'assets/js/skill-packs.js',
   ...fs.readdirSync(path.join(DEST, 'hub/live')).map((f) => 'hub/live/' + f),
   ...walk(path.join(DEST, 'assets/vendor/bootstrap-icons', icons)).filter((r) => /\.(css|woff2?)$/.test(r)).map((r) => `assets/vendor/bootstrap-icons/${icons}/${r}`),
-  ...walk(path.join(DEST, 'assets/vendor')).filter((r) => r.startsWith('archivo/') && r.endsWith('.woff2')).map((r) => 'assets/vendor/' + r)];
+  ...walk(path.join(DEST, 'assets/vendor')).filter((r) => /^(archivo|noto-sans-lao)\//.test(r) && r.endsWith('.woff2')).map((r) => 'assets/vendor/' + r)];   // noto-sans-lao: GH.21
 const suiteJson = {
   format: 'cadcraft-suite', version: 1, name: hubWords['studio.name'], build: BUILD,
   apps: suiteApps.map(({ libs, local_libs, ...a }) => a),

@@ -335,9 +335,25 @@ function wireLaunch() {
   // A per-app shortcut ("CadCraft", "BimCraft", … from the Studio installer, `--app=<slug>`): open that app (SD.6).
   const w = desk.windows;
   if (w && typeof w.launchApps === 'function') {
-    w.onLaunchApp((slug) => { openApp(slug).catch(() => {}); });
-    w.launchApps().then((slugs) => (slugs || []).forEach((slug) => openApp(slug).catch(() => {}))).catch(() => {});
+    w.onLaunchApp((slug) => { launchApp(slug).catch(() => {}); });
+    w.launchApps().then((slugs) => (slugs || []).forEach((slug) => launchApp(slug).catch(() => {}))).catch(() => {});
   }
+}
+
+// partcraft#3: a shortcut for an app that already has a window brings that window up instead of opening a second one. A second
+// window of the same app answered the assistant link too, so calls such as part_script_run could go to the wrong one and hang.
+const launching = new Set();   // slugs whose window is being opened now (two quick starts, or the same slug at start and again)
+async function launchApp(slug) {
+  if (!appBy[slug] || launching.has(slug)) return null;
+  launching.add(slug);
+  try {
+    const ws = desk && desk.windows;
+    if (ws && typeof ws.list === 'function' && typeof ws.focus === 'function') {
+      const open = (await ws.list().catch(() => [])).filter((x) => x.app === slug && x.id !== 'main');
+      if (open.length) { await ws.focus(open[open.length - 1].id); return { id: open[open.length - 1].id }; }
+    }
+    return await openApp(slug);
+  } finally { launching.delete(slug); }
 }
 
 // ------------------------------------------------------------------ tiles (H.1)
@@ -420,22 +436,22 @@ const GROUP_WORD = { read: () => t('assist.group.read'), edit: () => t('assist.g
 
 function wireAssistants() {
   if (!desk || !desk.control || typeof desk.control.onRequest !== 'function') return;
-  relay = createControlRelay({ channel, activityLog, onDisconnect: (sid) => { assistSessions.delete(sid); desk.control.dropSession(sid).catch(() => {}); },
+  relay = createControlRelay({ channel, activityLog, packs: PACKS, onDisconnect: (sid) => { assistSessions.delete(sid); desk.control.dropSession(sid).catch(() => {}); },
     // skill packs, prompt starters and the firm's standards (AC.14): read from the kept file on every call, so an edit applies at once
-    mount: (d, o) => mountPacks(d, { packs: PACKS, enabled: o.enabled, standards: { get: () => standardsKept.get(), text: standardsText } }) });
+    mount: (d, o) => mountPacks(d, { packs: PACKS, enabled: o.enabled, standards: { get: () => standardsKept.get(), text: standardsText }, more: o.more }) });   // AC.21: o.more = cadcraft://capabilities
   desk.control.onRequest((message, session, reply) => {
     if (session && session.id) assistSessions.add(session.id);
     relay.handle(message, session || {}).then(reply, () => reply(message && message.id !== undefined
       ? { jsonrpc: '2.0', id: message.id, error: { code: -32603, message: 'Studio could not pass this on.' } } : null));
   });
   const later = () => setTimeout(syncAssist, 0);   // after the relay has read the same message
-  channel.on('control.status', later);
+  channel.on('control.status', (data, env) => setTimeout(() => syncAssist(env && env.from), 0));   // FX.461: the window that spoke is told the server's real state
   channel.on('bye', later);
   syncAssist();
 }
 
 /** Start the server while some window takes assistants, stop it when none does; then redraw the card. */
-function syncAssist() {
+function syncAssist(to) {
   assistQueue = assistQueue.then(async () => {
     const want = relay.windows().some((w) => w.enabled);
     let st = {};
@@ -444,20 +460,48 @@ function syncAssist() {
       if (want && !st.running) await desk.control.start();
       else if (!want && st.running) { await desk.control.stop(); assistSessions.clear(); }
     } catch { /* the card says what is running */ }
-    await renderAssist();
+    await renderAssist(to);
   });
   return assistQueue;
 }
 
-async function renderAssist() {
+/** Apps whose own Settings › Assistants switch is saved on (FX.461). The hub and the app windows share one origin, so the saved switch
+ *  (assistants.js: localStorage cadcraft.assistants.<app>) can be read here without any window being open. */
+function savedOn() {
+  const out = [];
+  for (const a of suite.apps) {
+    try { const v = JSON.parse(localStorage.getItem('cadcraft.assistants.' + a.slug) || 'null'); if (v && v.enabled) out.push(a.slug); } catch { /* none saved */ }
+  }
+  return out;
+}
+
+/** Tell the app windows what the server really does (FX.461): `to` = the window that just spoke, plus everyone when it changed. Their Settings
+ *  › Assistants panel reads this instead of guessing from the saved switch. */
+let assistTold = '';
+function tellServer(st, failed, to) {
+  const data = { running: !!(st.running && st.token), failed: !!failed };
+  try {
+    const key = JSON.stringify(data);
+    if (key !== assistTold) { assistTold = key; channel.post('control.server', data); }
+    else if (to) channel.post('control.server', data, to);
+  } catch { /* closed */ }
+}
+
+async function renderAssist(to) {
   const card = $('[data-assist]');
   const body = card.querySelector('[data-assist-body]');
   card.hidden = false;
   let st = {};
   try { st = await desk.control.server(); } catch { st = {}; }
   const on = relay.windows().filter((w) => w.enabled);
+  const failed = on.length > 0 && !(st.running && st.token);   // a window asks for it and it is not there: the start did not work
+  tellServer(st, failed, to);
   if (!st.running || !st.token) {
-    body.replaceChildren(el('p', {}, t('assist.off')), el('p', { class: 'studio-hint' }, t('assist.how')));
+    const saved = savedOn().map(appName);
+    body.replaceChildren(
+      el('p', { 'data-assist-state': failed ? 'failed' : saved.length ? 'waiting' : 'off' },
+        failed ? t('assist.off.failed') : saved.length ? t('assist.off.saved', { apps: saved.join(', ') }) : t('assist.off')),
+      el('p', { class: 'studio-hint' }, t('assist.how')));
     return;
   }
   const mask = (s) => (assistShow ? s : s.split(st.token).join('•'.repeat(16)));
@@ -636,7 +680,7 @@ async function refreshAccount() {
   if (gen !== acctGen) return;   // a newer read started meanwhile: it has the newer state and renders
   const was = acct.state;
   acct = next;
-  if (acctRead && was !== 'signed_in' && acct.state === 'signed_in') justSignedIn = true;   // SI.4: say who, right away
+  if (acctRead && was !== 'signed_in' && acct.state === 'signed_in') { justSignedIn = true; openSettings('studio', 'account'); }   // SI.4: say who, right away (SD.2: the card is in Settings › Studio)
   if (acct.state !== 'signed_in') justSignedIn = false;
   acctRead = true;
   lastAcctRead = Date.now();
@@ -720,12 +764,20 @@ async function renderAccount() {
     if (q.conflict || q.failed) kids.push(queueList());
     // SI.6: the account, teams and billing live on the website; Studio links there (system browser) and never shows them.
     const team = w && w.kind === 'team' && w.slug ? w.slug : null;
-    const site = (label, p, attr) => el('a', { href: SITE_URL + p, target: '_blank', rel: 'noopener noreferrer', class: 'studio-btn studio-btn-sm studio-btn-line', [attr]: true }, label);
+    // SD.1: a click asks the site for a one-time signed-in address for that page (cloud.js webLink); without one, the plain page as before
+    const site = (label, p, attr) => el('a', { href: SITE_URL + p, target: '_blank', rel: 'noopener noreferrer', class: 'studio-btn studio-btn-sm studio-btn-line', [attr]: true,
+      onclick: (e) => { if (!client || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); openSiteSignedIn(p); } }, label);
+    // 0.12: Teams goes where the person's teams are: the team itself when they are in one, the account page's list (/teams is only a redirect to it) when
+    // they are in several, and "Create a team" when they are in none. Before, a personal workspace sent Teams to the same page as Manage account.
+    const teams = model.teams || [];
+    const only = teams.length === 1 && teams[0].slug ? teams[0].slug : null;
+    const teamsLink = teams.length === 0 ? site(t('account.teams.create'), '/teams/new', 'data-site-teams')
+      : site(t('account.teams'), only ? '/teams/' + encodeURIComponent(only) : '/account', 'data-site-teams');
     kids.push(el('div', { class: 'studio-btnrow studio-sitelinks' },
       site(t('account.manage'), '/account', 'data-site-account'),
-      site(t('account.teams'), team ? '/teams/' + encodeURIComponent(team) : '/account', 'data-site-teams'),
+      teamsLink,
       site(t('account.billing'), team ? '/teams/' + encodeURIComponent(team) + '/licenses' : '/account/add-app', 'data-site-billing')),
-      el('p', { class: 'studio-hint' }, t('account.links.hint')));
+      el('p', { class: 'studio-hint studio-sitehint' }, t('account.links.hint', { email: model.user.email })));
     kids.push(el('div', { class: 'studio-btnrow' },
       el('button', { type: 'button', class: 'studio-btn studio-btn-line', onclick: () => refreshAccount() }, t('account.refresh')),
       el('button', { type: 'button', class: 'studio-btn studio-btn-line', 'data-sign-out': true, onclick: () => signOutNow() }, t('account.signout'))));
@@ -733,6 +785,21 @@ async function renderAccount() {
   body.replaceChildren(...kids.filter(Boolean));
   card.hidden = false;   // shown with its content, never as an empty card while the queue is read
   renderBarAvatar();
+}
+
+/** SD.1: open a website page signed in as Studio's account when the site gives a one-time address, else the page itself. */
+let siteOpening = false;
+async function openSiteSignedIn(p) {
+  if (siteOpening) return;
+  siteOpening = true;
+  let url = SITE_URL + p;
+  try { url = (await client.webLink(p)) || url; } catch { /* offline, not offered by the site, refused: the plain page */ }
+  finally { siteOpening = false; }
+  // the same road as a clicked link (the shell sends a new window for another site to the system browser)
+  const a = el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', hidden: true });
+  doc.body.append(a);
+  a.click();
+  a.remove();
 }
 
 async function signOutNow() {
@@ -761,7 +828,10 @@ function renderBarAvatar() {
   const on = !!(desk && desk.account && acct.state === 'signed_in' && u);
   slot.hidden = !on;
   slot.replaceChildren(...(on ? [avatarEl(u, 'sm')] : []));
-  if (on) slot.title = t('account.as') + ' ' + (u.name ? u.name + ' (' + u.email + ')' : u.email);
+  if (on) { slot.title = t('account.as') + ' ' + (u.name ? u.name + ' (' + u.email + ')' : u.email); slot.setAttribute('aria-label', slot.title); }
+  // SD.2: the account card is in Settings › Studio; the bar's picture opens it, and a "Sign in" button stands there while signed out
+  const signin = $('[data-bar-signin]');
+  if (signin) signin.hidden = on || !(desk && desk.account) || acct.state === 'waiting';
 }
 
 function syncText(q, w) {
@@ -819,7 +889,7 @@ function wireCloudChannel() {
 
 function startCloud() {
   if (!desk || !desk.account || !desk.cloud) return;
-  client = cloudClient(desk.cloud);
+  client = cloudClient(desk.cloud, { site: SITE_URL });
   avatars = avatarStore({ request: desk.cloud.request });
   avatarNow = avatars.cached();
   // SI.6: back from the website (a new seat, a new team): Studio reads the account again when its window comes forward.
@@ -1097,6 +1167,11 @@ function renderSettingsTypes() {
       ...apps.filter((s) => APPS.includes(s)).map((s) => el('option', { value: s, selected: a[ext] === s }, appName(s)))))));
 }
 
+// SD.2: set by wireSettings. openSettings(tab, section) opens Settings on that tab and Studio section; settingsSections({ name: bool })
+// hides the sections this computer cannot use.
+let openSettings = () => {};
+let settingsSections = () => {};
+
 function wireSettings() {
   const dlg = $('[data-settings]');
   const cur = (() => { try { return localStorage.getItem('cc-space') || 'system'; } catch { return 'system'; } })();
@@ -1118,7 +1193,53 @@ function wireSettings() {
   wireLayoutReset(dlg);
   wireUiSize(dlg);
   renderUpdatesSettings();
-  $('[data-open-settings]').addEventListener('click', () => { renderUpdatesSettings(); dlg.showModal(); });
+  // 0.12: two tabs, Global and Studio (the same as every app's Settings); it opens on the one last used in this window.
+  const tabs = [...dlg.querySelectorAll('[data-set-tab]')];
+  const pickTab = (name, focus) => {
+    tabs.forEach((b) => { const on = b.dataset.setTab === name; b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); });
+    dlg.querySelectorAll('[data-set-pane]').forEach((pn) => { pn.hidden = pn.dataset.setPane !== name; });
+    try { sessionStorage.setItem('cc-hub-settings-tab', name); } catch { /* none */ }
+  };
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => pickTab(b.dataset.setTab));
+    b.addEventListener('keydown', (e) => { const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (d) { e.preventDefault(); pickTab(tabs[(i + d + tabs.length) % tabs.length].dataset.setTab, true); } });
+  });
+  const lastTab = () => { try { return sessionStorage.getItem('cc-hub-settings-tab') === 'studio' ? 'studio' : 'global'; } catch { return 'global'; } };
+  pickTab(lastTab());
+  // SD.2: the Studio tab's sections (General, Your account, AI in Studio, Machines, Firm standards), picked from the list on its left.
+  const secBtns = [...dlg.querySelectorAll('[data-set-sec]')];
+  const secPanes = [...dlg.querySelectorAll('[data-set-secpane]')];
+  const usable = (name) => { const b = secBtns.find((x) => x.dataset.setSec === name); return !!b && !b.hidden; };
+  const pickSec = (name, focus) => {
+    const want = usable(name) ? name : 'general';
+    secBtns.forEach((b) => { const on = b.dataset.setSec === want; if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); if (on && focus) b.focus(); });
+    secPanes.forEach((pn) => { pn.hidden = pn.dataset.setSecpane !== want; });
+    try { sessionStorage.setItem('cc-hub-settings-sec', want); } catch { /* none */ }
+    return want;
+  };
+  secBtns.forEach((b, i) => {
+    b.addEventListener('click', () => pickSec(b.dataset.setSec));
+    b.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const shown = secBtns.filter((x) => !x.hidden);
+      const at = shown.indexOf(b);
+      pickSec(shown[(at + d + shown.length) % shown.length].dataset.setSec, true);
+    });
+  });
+  const lastSec = () => { try { return sessionStorage.getItem('cc-hub-settings-sec') || 'general'; } catch { return 'general'; } };
+  // A section whose feature this computer lacks is not offered (the browser edition has no account; machines need the shell's machines door)
+  settingsSections = (show) => { for (const [name, on] of Object.entries(show)) { const b = secBtns.find((x) => x.dataset.setSec === name); if (b) b.hidden = !on; } pickSec(lastSec()); };
+  openSettings = (tab = null, sec = null) => {
+    renderUpdatesSettings();
+    pickTab(tab || lastTab());
+    if (sec) pickSec(sec); else pickSec(lastSec());
+    if (!dlg.open) dlg.showModal();
+  };
+  pickSec(lastSec());
+  $('[data-open-settings]').addEventListener('click', () => openSettings());
+  doc.querySelectorAll('[data-open-account]').forEach((b) => b.addEventListener('click', () => openSettings('studio', 'account')));
   dlg.querySelector('[data-close]').addEventListener('click', () => dlg.close());
   doc.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); dlg.open ? dlg.close() : dlg.showModal(); } });
   // Another window changed the theme (the apps share cc-space on this origin).
@@ -1269,23 +1390,22 @@ wireLaunch();
 startCloud();
 const join = wireJoin({ doc, win: window, desk, onAccountChange, t, say, openApp, askApp, appBy, apps: APPS });
 if (!desk || !desk.account) $('[data-account]').hidden = true;
-// 0.10 UI: feature pages. The side panel's Configure links go to #/ai, #/machines, #/standards; #/ shows the hub again.
+// SD.2: the account, AI, machines and firm standards live in Settings › Studio. A section this computer cannot use is not listed
+// (no account in the browser edition, machines only with the shell's door). The 0.10 page addresses #/ai, #/machines, #/standards
+// and #/account open Settings on that section, then the address goes back to the hub's own.
 {
-  const page = $('[data-page]'), pgs = [...doc.querySelectorAll('[data-pg]')];
+  settingsSections({ account: !!(desk && desk.account), machines: !!(desk && desk.machines), ai: true, standards: true });
+  const SECS = ['account', 'ai', 'machines', 'standards'];
   const show = () => {
     const name = (location.hash.match(/^#\/(\w+)$/) || [])[1] || '';
-    const pg = pgs.find((p) => p.dataset.pg === name);
-    const usable = pg && [...pg.querySelectorAll('.studio-pg-stack > *')].some((c) => !c.hidden);   // a page whose features this computer lacks is not shown
-    for (const p of pgs) p.hidden = p !== pg || !usable;
-    page.hidden = !usable;
-    doc.documentElement.classList.toggle('studio-on-page', !!usable);
-    if (usable) { page.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+    if (!SECS.includes(name)) return;
+    openSettings('studio', name);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch { /* file: or a sandbox: the address stays */ }
   };
   window.addEventListener('hashchange', show);
   show();
-  // The summary card for a feature this computer cannot run is not offered
-  const feat = (n) => doc.querySelector('[data-feature="' + n + '"]');
-  if (!(desk && desk.machines) && feat('machines')) feat('machines').hidden = true;
+  // SD.2: an app window's Settings > Studio tab asks for a section here (app-settings.js posts 'settings.open' {section}); the app brings this window forward
+  channel.on('settings.open', (d, e) => { if (e && APPS.includes(e.app) && d && SECS.includes(d.section)) openSettings('studio', d.section); });
 }
 doc.documentElement.classList.add('studio-ready');
 markStart();

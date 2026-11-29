@@ -246,7 +246,8 @@ body.is-dropping .studio-dropveil {
   background: var(--ink-2); color: var(--sheet); font-weight: 700; width: 2rem; height: 2rem; font-size: 0.8rem;
 }
 .studio-avatar.is-lg { width: 3rem; height: 3rem; font-size: 1.05rem; }
-.studio-bar-avatar { display: inline-flex; margin-right: 0.5rem; }
+.studio-bar-avatar { display: inline-flex; margin-right: 0.5rem; padding: 0; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 50%; cursor: pointer; }
+.studio-bar-avatar:focus-visible { outline: var(--pen-3, 2px) solid var(--action); outline-offset: 2px; }
 .studio-bar-avatar[hidden] { display: none; }
 .studio-who { display: flex; gap: 0.75rem; align-items: center; margin: 0 0 0.75rem; }
 .studio-signed-notice { margin: 0 0 0.75rem; padding: 0.5rem 0.6rem; border: var(--pen-2) solid var(--action); background: var(--sheet); }
@@ -327,15 +328,54 @@ html.studio-ui-sized { font-size: calc(clamp(100%, 0.75rem + 0.2083vw, 125%) * v
 .studio-connectai-head { flex: 1 1 10rem; min-width: 0; }
 .studio-connectai-card, .studio-connectai-confirm { flex: 1 1 100%; }
 
-/* Feature pages (0.10 UI): the side panel holds a short summary + Configure; the full settings live on their own page (#/ai, #/machines, #/standards) */
-.studio-feature .studio-h { display: flex; align-items: center; gap: 0.4rem; }
-.studio-feature .studio-h i { color: var(--layer); }
-.studio-feature p { color: var(--ink-2); }
-.studio-page { max-width: 56rem; margin: 0 auto; padding: 1.25rem 1.25rem 2rem; }
-.studio-page[hidden], .studio-pg[hidden] { display: none; }
-.studio-back { margin-bottom: 0.75rem; }
-.studio-pg-title { font-size: var(--fs-lg, 1.4rem); margin-bottom: 0.4rem; }
-.studio-pg-stack { display: grid; gap: 1rem; margin-top: 0.75rem; }
-html.studio-on-page .studio-main { display: none; }
-.studio-page:focus { outline: none; }
+/* SD.2 (owner 2026-11-24): Settings › Studio holds Studio's own settings with a list on the left, as the apps' Settings do: General,
+   Your account, AI in Studio, Machines, Firm standards (the hub's side panel had them as cards and pages before). */
+.studio-dialog-set { width: min(58rem, calc(100vw - 2rem)); }
+.studio-set-split { display: grid; grid-template-columns: minmax(9rem, 12rem) minmax(0, 1fr); gap: 1rem; margin-top: .75rem; }
+.studio-set-nav { display: flex; flex-direction: column; gap: .15rem; border-right: var(--pen-1, 1px) solid var(--line); padding-right: .5rem; }
+.studio-set-navbtn { display: flex; align-items: center; gap: .45rem; width: 100%; padding: .4rem .6rem; font: inherit; font-size: var(--fs-sm, .875rem); font-weight: 600; text-align: left; color: var(--ink-2); background: transparent; border: var(--pen-1, 1px) solid transparent; border-radius: var(--radius, 2px); cursor: pointer; }
+.studio-set-navbtn i { color: var(--layer); }
+.studio-set-navbtn:hover { color: var(--ink); }
+.studio-set-navbtn[aria-current="true"] { color: var(--ink); background: var(--sheet); border-color: var(--line); box-shadow: inset var(--pen-2, 2px) 0 0 var(--layer); }
+.studio-set-navbtn:focus-visible { outline: var(--pen-3, 2px) solid var(--action); outline-offset: -2px; }
+.studio-set-navbtn[hidden], .studio-set-sec[hidden] { display: none; }
+.studio-set-sec { display: grid; gap: 1rem; align-content: start; min-width: 0; max-height: min(70vh, 44rem); overflow: auto; }
+.studio-set-sec > .studio-lead { margin: 0; color: var(--ink-2); }
+@media (max-width: 40rem) {
+  .studio-set-split { grid-template-columns: minmax(0, 1fr); }
+  .studio-set-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: var(--pen-1, 1px) solid var(--line); padding: 0 0 .5rem; }
+  .studio-set-navbtn { width: auto; }
+}
 .studio-fields > .studio-field, .studio-fields-2 > .studio-field { align-content: end; }
+
+/* 0.12: the Firm standards text box was the browser's 20-column default (the hub loads no Bootstrap, so .form-control had no rule): full width of its card, tall enough to read a pack, resizable down the page. */
+.studio-main textarea.form-control, textarea[data-standards-text] { box-sizing: border-box; display: block; width: 100%; min-height: 18rem; padding: .5rem .65rem; font: .8125rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--ink); background: var(--sheet); border: var(--pen-1, 1px) solid var(--line); border-radius: var(--radius, 2px); resize: vertical; }
+textarea[data-standards-text]:focus-visible { outline: var(--pen-3, 2px) solid var(--action); outline-offset: 1px; }
+
+/* 0.12: Settings has the same two tabs as every app's Settings (Global, Studio), not one long list: the same underlined tab look as the apps' dialog (app-shell.css .shell-tabs). */
+.studio-tabs { display: flex; gap: .25rem; margin: .75rem 0 0; border-bottom: var(--pen-1, 1px) solid var(--line); }
+.studio-tabs [role="tab"] { margin-bottom: -1px; padding: .4rem .8rem; font: inherit; font-size: var(--fs-sm, .875rem); font-weight: 600; color: var(--ink-2); background: transparent; border: var(--pen-1, 1px) solid transparent; border-bottom: 0; border-radius: var(--radius, 2px) var(--radius, 2px) 0 0; cursor: pointer; }
+.studio-tabs [role="tab"]:hover { color: var(--ink); }
+.studio-tabs [role="tab"][aria-selected="true"] { color: var(--ink); background: var(--sheet-2); border-color: var(--line); box-shadow: inset 0 var(--pen-2, 2px) 0 var(--layer); }
+.studio-tabs [role="tab"]:focus-visible { outline: var(--pen-3, 2px) solid var(--action); outline-offset: -2px; }
+.studio-pane[hidden] { display: none; }
+
+/* 0.12: the hub's form controls (Machines, Firm standards, the AI pages) carry Bootstrap's class names but the hub loads no Bootstrap, so they showed the browser's plain fields glued together.
+   One look for all of them, the same as the apps' (ink border, sheet fill, chevron on a dropdown, baby-blue placeholder), with a gap between them. */
+.form-control, .form-select { box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 2rem; padding: .25rem .6rem; font: inherit; font-size: var(--fs-sm); font-weight: 500; line-height: 1.4; color: var(--ink); background-color: var(--sheet-2); border: var(--pen-1, 1px) solid var(--line); border-radius: var(--radius, 2px); }
+.form-select { appearance: none; padding-right: 2rem; background-image: linear-gradient(45deg, transparent 50%, var(--ink) 50%), linear-gradient(135deg, var(--ink) 50%, transparent 50%); background-position: calc(100% - 1rem) 50%, calc(100% - .625rem) 50%; background-size: .375rem .375rem; background-repeat: no-repeat; }
+.form-control::placeholder { color: var(--placeholder, var(--ink-2)); opacity: 1; }
+.form-control:focus-visible, .form-select:focus-visible { outline: var(--pen-3, 2px) solid var(--action); outline-offset: 1px; border-color: var(--ink); }
+.form-check { display: flex; align-items: center; gap: .5rem; margin: .3rem 0; }
+.form-check-input { flex: none; width: 1rem; height: 1rem; margin: 0; }
+.studio-machines-add { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .75rem 0 .25rem; }
+.studio-machines-add > strong { flex: 0 0 auto; margin-right: .25rem; }
+.studio-machines-add > .form-control { flex: 1 1 9rem; }
+.studio-machines-add > .form-select { flex: 0 1 auto; }
+.studio-machines-add > .studio-hint { flex: 1 1 100%; margin: 0; }
+.studio-machines-add > .studio-hint:empty { display: none; }
+
+/* 0.12: the account card's website links: room between the buttons and the sentence under them */
+.studio-sitelinks { gap: .6rem; margin-bottom: 0; }
+.studio-sitehint { margin: .85rem 0 0; line-height: 1.5; }
+.studio-sitehint + .studio-btnrow { margin-top: 1rem; }

@@ -13,8 +13,25 @@ export function mountConnectAi({ box, desk, relay = null, t, el, say }) {
   const io = {
     exists: (p) => desk.connect.exists(p), read: (p) => desk.connect.read(p), write: (p, s) => desk.connect.write(p, s),
     rename: (a, b) => desk.connect.rename(a, b), mkdirp: (p) => desk.connect.mkdirp(p), which: (c) => desk.connect.which(c),
-    run: (c, a) => desk.connect.run(c, a),
+    run: (c, a) => runOnce(c, a),
   };
+  // #1985: the hub renders this card again on every control.status (an app window takes focus, an assistant connects), and a
+  // render used to start `claude mcp list` each time, which on Windows opened a console window (fixed in connect.rs too) and
+  // starts every MCP server to check it. Its answer is now kept for LIST_KEEP_MS; Connect / Disconnect ask again at once.
+  const LIST_KEEP_MS = 5 * 60 * 1000;
+  let listed = null;
+  async function runOnce(c, a) {
+    const key = c + ' ' + a.join(' ');
+    if (a[0] === 'mcp' && a[1] === 'list') {
+      if (listed && listed.key === key && Date.now() - listed.at < LIST_KEEP_MS) return listed.answer;
+      const p = desk.connect.run(c, a);
+      listed = { key, at: Date.now(), answer: p };
+      p.catch(() => { if (listed && listed.answer === p) listed = null; });
+      return p;
+    }
+    listed = null;   // add / remove change what list says
+    return desk.connect.run(c, a);
+  }
   let env = null, rows = [], open = null, busy = false;
   const copy = (text) => el('button', { type: 'button', class: 'studio-btn studio-btn-sm studio-btn-line', onclick: async () => {
     try { await navigator.clipboard.writeText(text); say(t('connectai.copied')); } catch { say(t('connectai.copyfailed'), 'error'); }
@@ -34,6 +51,7 @@ export function mountConnectAi({ box, desk, relay = null, t, el, say }) {
   async function act(fn, done) {
     if (busy) return;
     busy = true;
+    listed = null;
     try { await fn(); say(done); } catch (e) { say(t('connectai.failed', { why: String(e && e.message || e).slice(0, 200) }), 'error'); }
     busy = false; open = null;
     await render();
@@ -51,7 +69,15 @@ export function mountConnectAi({ box, desk, relay = null, t, el, say }) {
     return steps;
   }
 
-  async function render() {
+  // one render at a time; renders asked for meanwhile become one more afterwards
+  let rendering = null, again = false;
+  function render() {
+    if (rendering) { again = true; return rendering; }
+    rendering = (async () => { try { do { again = false; await renderNow(); } while (again); } finally { rendering = null; } })();
+    return rendering;
+  }
+
+  async function renderNow() {
     if (!desk || !desk.connect) { box.hidden = true; return; }
     box.hidden = false;
     const body = box.querySelector('[data-connectai-body]');
@@ -67,6 +93,7 @@ export function mountConnectAi({ box, desk, relay = null, t, el, say }) {
       if (open && open.c.id === c.id) {
         const text = open.p.cli ? open.p.command : open.p.after;
         kids.push(el('div', { class: 'studio-connectai-confirm' },
+          d.otherEntry ? el('p', { 'data-connectai-other': c.id }, t('connectai.other', { name: c.name })) : '',
           el('p', {}, t('connectai.will', { name: c.name, file: open.p.path || open.p.command }) + (c.restart ? ' ' + t('connectai.restart', { name: c.name }) : '')),
           el('pre', { class: 'studio-assist-pre', 'data-connectai-diff': true }, text),
           el('div', { class: 'studio-btnrow' },

@@ -32,6 +32,14 @@ const g = R.group(['a.dwg', 'b.pdf', 'c.dwg', 'd.zzz', 'e.ifc'], { apps: ALL });
 ok(g.byApp.get('cadcraft').join() === '0,2' && g.ask.length === 1 && g.unknown.length === 1 && g.byApp.get('bimcraft').join() === '4', 'group(): batches per app, questions and unknowns apart');
 ok(JSON.stringify(R.cleanAlways('{"pdf":"takeoffcraft","dwg":"evil","zzz":"cadcraft","ifc":"partcraft"}', ALL)) === '{"pdf":"takeoffcraft"}' && JSON.stringify(R.cleanAlways('not json')) === '{}', 'cleanAlways drops apps that cannot open the type, unknown types, junk');
 ok(R.knownExtensions(['markupcraft']).join() === 'pdf', 'knownExtensions for a suite');
+// 0.12 (FX.624): the apps' own endings since DC.130, SolidCraft designs (ORS4.46) and SolidWorks files (ORS4.17) reach their app from the hub
+ok(R.route('Kitchen.takeoffcraft', { apps: ALL }).app === 'takeoffcraft' && R.route('Road.civilcraft', { apps: ALL }).app === 'civilcraft'
+  && R.route('Frame.detailcraft', { apps: ALL }).app === 'detailcraft', 'FX.624: .takeoffcraft, .civilcraft, .detailcraft → their app');
+ok(R.extOf('IFC demo road.civilcraft.json') === 'civilcraft.json' && R.route('IFC demo road.civilcraft.json', { apps: ALL }).app === 'civilcraft'
+  && R.route('Sample frame.detailcraft.json', { apps: ALL }).app === 'detailcraft' && R.route('Bracket.partcraft.json', { apps: ALL }).app === 'partcraft', 'FX.624: the older .<app>.json names still reach their app');
+ok(['Gear.sc', 'Gear.solidcraft', 'Bracket.SLDPRT', 'Jig.sldasm'].every((n) => R.route(n, { apps: ALL }).app === 'partcraft'), 'FX.624: .sc, .solidcraft, .sldprt, .sldasm → PartCraft');
+ok(!R.route('notes.json', { apps: ALL }).known, 'a plain .json is still not routed (it could be anything)');
+ok(R.knownExtensions(['partcraft']).filter((e) => !e.includes('.')).join() === 'stl,step,stp,craft,sc,solidcraft,sldprt,sldasm', 'the Open dialog filter of a PartCraft-only suite names the new types');
 // Every type the desktop installer associates is routed (the desktop shell's apps.json; CADCRAFT_SHELL, else skipped).
 if (SHELL) {
   const deskApps = JSON.parse(fs.readFileSync(path.join(SHELL, 'apps.json'), 'utf8'));
@@ -124,6 +132,7 @@ section('Cloud client and the save queue (C.7, C.8)');
     const me = { organizations: [{ uuid: nord.uuid, kind: nord.kind, slug: 'studio-nord' }] };
     ok(Q.cardModel(bare, { workspace: nord.uuid, me }).workspace.slug === 'studio-nord', 'card: the team slug from /api/v1/me (sync/status has none)');
     ok(Q.cardModel(bare, { workspace: nord.uuid }).workspace.slug === null, 'card: no /me → no slug (links fall back to /account)');
+    ok(Q.cardModel(bare, { workspace: nord.uuid, me }).teams.some((x) => x.slug === 'studio-nord') && Q.cardModel(st).teams.every((x) => x.uuid), 'card: the account\'s teams listed with their slugs (0.12: the Teams button goes to the one team, the account page for several, a new team for none)');
     ok(Q.cardModel(bare, { workspace: nord.uuid, me: { organizations: [{ uuid: nord.uuid, slug: '../admin' }] } }).workspace.slug === null, 'card: a slug that isn\'t [a-z0-9-] is ignored');
   }
   ok((await client.drawings('22222222-2222-4222-8222-222222222222')).drawings[0].name === 'Plan', 'drawings of a workspace');
@@ -182,6 +191,34 @@ section('Cloud client and the save queue (C.7, C.8)');
   ok((await q.list())[0].state === 'failed' && (await q.list())[0].error === 'over_quota', '507: failed with the reason, kept (never lost)');
   let typeErr = false; try { await q.enqueue({ app: 'cadcraft', name: 'x', bytes: new Uint8Array() }); } catch { typeErr = true; }
   ok(typeErr, 'a save names a drawing, or a project + app + name');
+}
+
+section('SD.1: website pages open signed in as Studio\'s account (a one-time address from the site)');
+{
+  const asked = [];
+  let answer = { status: 200, data: { url: 'https://getcadcraft.com/continue/' + 'a'.repeat(43), expires_in: 60 } };
+  const request = async (o) => { asked.push({ method: o.method, path: o.path, body: o.body ? new TextDecoder().decode(o.body) : null, type: o.contentType });
+    const a = answer; return { status: a.status, headers: {}, body: new Uint8Array(0), json: () => (a.status < 400 ? { status: 'success', data: a.data } : { status: 'error', code: a.code || 'not_found' }) }; };
+  const c = Q.cloudClient({ request }, { site: 'https://getcadcraft.com' });
+  ok((await c.webLink('/account')) === 'https://getcadcraft.com/continue/' + 'a'.repeat(43), 'an address on the site\'s /continue/<token> is used');
+  ok(asked[0].method === 'POST' && asked[0].path === '/api/v1/me/web-link' && asked[0].body === '{"path":"/account"}' && asked[0].type === 'application/json', 'asked as POST /api/v1/me/web-link {"path":"/account"} (JSON, through Studio\'s own sign-in)');
+  ok(['/account', '/account/add-app', '/account/license', '/teams/new', '/teams/ana-studio', '/teams/ana-studio/licenses'].every((p) => Q.WEB_LINK_PATHS.test(p)), 'the account card\'s six pages may be asked for');
+  let refused = 0;
+  for (const p of ['/admin', '/account/security', '/teams/x/members', '/teams/../admin', 'https://evil.test/account', '/account?x=1', '/account#x', '', '/teams/A']) { try { await c.webLink(p); } catch (e) { if (e.code === 'invalid') refused++; } }
+  ok(refused === 9 && asked.length === 1, 'any other page is refused before anything is asked (admin, security, members, .., another site, query, fragment)');
+  const bad = ['http://getcadcraft.com/continue/' + 'a'.repeat(43), 'https://evil.test/continue/' + 'a'.repeat(43), 'https://getcadcraft.com/login', 'https://getcadcraft.com/continue/short',
+    'https://getcadcraft.com/continue/' + 'a'.repeat(43) + '?return=//evil.test', 'https://user:pw@getcadcraft.com/continue/' + 'a'.repeat(43), 'javascript:alert(1)', ''];
+  ok(bad.every((u) => Q.webLinkUrl({ url: u }, 'https://getcadcraft.com') === null) && Q.webLinkUrl(null, 'https://getcadcraft.com') === null, 'an answer that is not https://getcadcraft.com/continue/<token> is not opened');
+  answer = { status: 404, code: 'not_found' };
+  let gone = null;
+  try { await c.webLink('/account'); } catch (e) { gone = e.code; }
+  ok(gone === 'not_found', 'a site without the endpoint answers 404: the hub opens the plain page (hub.js openSiteSignedIn)');
+  const hubSrc = fs.readFileSync(path.join(STUDIO, 'hub/hub.js'), 'utf8');
+  ok(/client\.webLink\(p\)\) \|\| url/.test(hubSrc) && /catch \{ \/\* offline, not offered/.test(hubSrc), 'hub.js falls back to the page itself on any failure');
+  if (SHELL) {
+    const rs = fs.readFileSync(path.join(SHELL, 'src-tauri/src/account.rs'), 'utf8');
+    ok(/fn hub_only_path/.test(rs) && /"\/api\/v1\/me\/web-link"/.test(rs) && /hub_only_allowed\(&path, &method, suite\.on, window\.label\(\)\)/.test(rs) && /label == "main"/.test(rs), 'account.rs: /api/v1/me/web-link is let by for the hub window only');
+  }
 }
 
 section('Handoff record (the hub writes what the apps read)');
@@ -381,6 +418,86 @@ section('Settings › Updates (0.7 MSIX + one update endpoint)');
   ok(['settings.start', 'settings.start.total', 'settings.start.ok', 'settings.start.slow', 'settings.start.copy', 'settings.start.save'].every((k) => en[k]), 'the start-up words are in en.json');
   const html = fs.readFileSync(path.join(STUDIO, 'hub/index.html'), 'utf8');
   ok(/data-set-updates[\s\S]*data-upd/.test(html), 'Settings has its Updates section');
+}
+
+section('Connect your AI runs `claude mcp list` once, not on every window focus (#1985)');
+{
+  // the hub re-renders the card on every control.status; the CLI line ran each time (on Windows a console window each time)
+  const os = await import('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-connectai-'));
+  fs.copyFileSync(path.join(STUDIO, 'hub/connect-ai.js'), path.join(dir, 'connect-ai.js'));
+  fs.copyFileSync(path.join(STUDIO, '../getcadcraft.com/tools/mcp/clients.mjs'), path.join(dir, 'clients.mjs'));
+  const { mountConnectAi } = await import(path.join(dir, 'connect-ai.js'));
+  const runs = [];
+  const desk = { connect: {
+    env: async () => ({ platform: 'linux', os: 'linux', home: '/h', appdata: '/h/a', xdgConfig: '/h/.config' }),
+    exists: async () => false, read: async () => '', write: async () => {}, rename: async () => {}, mkdirp: async () => {},
+    which: async (c) => (c === 'claude' ? '/usr/bin/claude' : null),
+    run: async (c, a) => { runs.push(a.join(' ')); await new Promise((r) => setTimeout(r, 20)); return { code: 0, out: a[1] === 'list' ? 'cadcraft: npx -y @getcadcraft/mcp connect - ✓ Connected' : '' }; },
+  }, control: { server: async () => ({}) } };
+  const node = () => ({ hidden: false, replaceChildren() {}, querySelector: () => node() });
+  const buttons = [];
+  const el = (tag, props = {}, ...kids) => { if (props && props.onclick) buttons.push(props); return { tag, props, kids }; };
+  const ca = mountConnectAi({ box: node(), desk, relay: null, t: (k) => k, el, say: () => {} });
+  await Promise.all([ca.render(), ca.render(), ca.render(), ca.render(), ca.render()]);
+  await ca.render();
+  ok(runs.filter((r) => r === 'mcp list').length === 1, 'six renders (five at once), one `claude mcp list`', runs);
+  const dis = buttons.find((b) => b['data-connectai-disconnect'] === 'claude-code');
+  ok(!!dis, 'Claude Code shows as connected (from the one list)');
+  if (dis) { await dis.onclick(); await new Promise((r) => setTimeout(r, 100)); }
+  ok(runs.includes('mcp remove cadcraft --scope user') && runs.filter((r) => r === 'mcp list').length === 2, 'Disconnect asks the list again at once', runs);
+  fs.rmSync(dir, { recursive: true, force: true });
+  const rs = fs.readFileSync(path.join(STUDIO, '../desktop-shell/src-tauri/src/connect.rs'), 'utf8');
+  ok(/creation_flags\(CREATE_NO_WINDOW\)/.test(rs) && /pub async fn cc_connect_run/.test(rs) && /RUN_WAIT/.test(rs), 'connect.rs: no console window, off the main thread, bounded');
+}
+
+section('FX.461: the card and the apps say the real state of the local connection');
+{
+  const hubSrc = fs.readFileSync(path.join(STUDIO, 'hub/hub.js'), 'utf8');
+  const en = JSON.parse(fs.readFileSync(path.join(STUDIO, 'hub/lang/en.json'), 'utf8'));
+  ok(/channel\.post\('control\.server', data/.test(hubSrc) && /function tellServer\(st, failed, to\)/.test(hubSrc), 'the hub tells the app windows whether the server runs (control.server)');
+  ok(/channel\.on\('control\.status', \(data, env\) => setTimeout\(\(\) => syncAssist\(env && env\.from\)/.test(hubSrc), 'a window that reports is told at once (its own message, not only a change)');
+  ok(/const failed = on\.length > 0 && !\(st\.running && st\.token\)/.test(hubSrc), 'a window asks for the server and it is not running: the card says the start failed, not "no window"');
+  ok(/cadcraft\.assistants\.' \+ a\.slug/.test(hubSrc) && /t\('assist\.off\.saved', \{ apps:/.test(hubSrc), 'stopped with a saved switch on: the card names the apps ("starts again when you open …")');
+  ok(['assist.off.saved', 'assist.off.failed'].every((k) => typeof en[k] === 'string') && /\{apps\}/.test(en['assist.off.saved']), 'the two new card lines are in en.json');
+  ok(!/Claude|OpenAI|GPT|Anthropic|Copilot/i.test(en['assist.off.saved'] + en['assist.off.failed']), 'no vendor names in them');
+  // the reading of the saved switch, run on its own against a stand-in localStorage
+  const m = hubSrc.match(/function savedOn\(\) \{[\s\S]*?\n\}\n/);
+  ok(!!m, 'savedOn() is there');
+  if (m) {
+    const store = { 'cadcraft.assistants.cadcraft': '{"enabled":true,"groups":["read"]}', 'cadcraft.assistants.bimcraft': '{"enabled":false}', 'cadcraft.assistants.partcraft': 'not json' };
+    const fn = new Function('suite', 'localStorage', m[0] + '; return savedOn();');
+    const got = fn({ apps: [{ slug: 'cadcraft' }, { slug: 'bimcraft' }, { slug: 'partcraft' }, { slug: 'civilcraft' }] }, { getItem: (k) => store[k] ?? null });
+    ok(got.join() === 'cadcraft', 'only the apps whose own switch is saved on count; off, junk and missing do not', got);
+  }
+}
+
+section('partcraft#3: a second --app=<slug> start brings up the open window, never a duplicate');
+{
+  const hubSrc = fs.readFileSync(path.join(STUDIO, 'hub/hub.js'), 'utf8');
+  const m = hubSrc.match(/const launching = new Set\(\);[^\n]*\n(async function launchApp\(slug\) \{[\s\S]*?\n\})/);
+  ok(!!m, 'launchApp is in the hub');
+  ok(/w\.onLaunchApp\(\(slug\) => \{ launchApp\(slug\)/.test(hubSrc) && /forEach\(\(slug\) => launchApp\(slug\)/.test(hubSrc), 'both the start and a second start go through launchApp');
+  if (m) {
+    const run = async (wins) => {
+      const calls = { open: [], focus: [] };
+      const desk = { windows: { list: async () => wins, focus: async (id) => { calls.focus.push(id); } } };
+      const fn = new Function('appBy', 'desk', 'openApp', 'launching', m[1] + '\nreturn launchApp;')(
+        { partcraft: {}, detailcraft: {} }, desk, async (s) => { calls.open.push(s); return { id: 'new' }; }, new Set());
+      return { fn, calls };
+    };
+    const a = await run([{ id: 'w1', app: 'partcraft' }, { id: 'main', app: 'studio' }]);
+    await a.fn('partcraft');
+    ok(a.calls.focus.join() === 'w1' && a.calls.open.length === 0, 'PartCraft already open: its window is focused, no second window', a.calls);
+    const b = await run([{ id: 'w2', app: 'detailcraft' }]);
+    await b.fn('partcraft');
+    ok(b.calls.open.join() === 'partcraft' && b.calls.focus.length === 0, 'PartCraft not open: one window is opened', b.calls);
+    const c = await run([]);
+    await Promise.all([c.fn('partcraft'), c.fn('partcraft')]);
+    ok(c.calls.open.length === 1, 'the same slug twice at once opens one window', c.calls);
+    const d = await run([]);
+    ok((await d.fn('nope')) === null && d.calls.open.length === 0, 'an unknown slug opens nothing');
+  }
 }
 
 done();

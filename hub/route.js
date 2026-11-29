@@ -31,6 +31,13 @@ export const ROUTES = Object.freeze({
   las: { apps: ['civilcraft'] }, laz: { apps: ['civilcraft'] }, tif: { apps: ['civilcraft'] }, tiff: { apps: ['civilcraft'] },
   nc1: { apps: ['detailcraft'] }, nc: { apps: ['detailcraft'] },
   step: { apps: ['partcraft'] }, stp: { apps: ['partcraft'] }, craft: { apps: ['partcraft'] },
+  // 0.12: the files the apps save and open since DC.130 (their own endings, the older .json names kept), ORS4.46 (SolidCraft
+  // designs) and ORS4.17 (SolidWorks parts and assemblies). The hub's Open and drop only; which types the installers register is DC.130.D.
+  takeoffcraft: { apps: ['takeoffcraft'] },
+  civilcraft: { apps: ['civilcraft'] }, 'civilcraft.json': { apps: ['civilcraft'] },
+  detailcraft: { apps: ['detailcraft'] }, 'detailcraft.json': { apps: ['detailcraft'] },
+  'partcraft.json': { apps: ['partcraft'] }, sc: { apps: ['partcraft'] }, solidcraft: { apps: ['partcraft'] },
+  sldprt: { apps: ['partcraft'] }, sldasm: { apps: ['partcraft'] },
 });
 
 /** "Plan.DWG" → "dwg"; "Job.takeoff.json" → "takeoff.json" (a known two-part type wins); no dot → "". */

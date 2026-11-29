@@ -22,8 +22,37 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.woff': 'font/woff',
   '.bcmap': 'application/octet-stream', '.pfb': 'application/octet-stream', '.ttf': 'font/ttf', '.icc': 'application/octet-stream', '.txt': 'text/plain', '.md': 'text/plain' };
 
-/** Serve `dir` at `prefix` (e.g. /deep/tools/studio/). → {url, close(), seen[], outside[], setDown(bool)} */
-export function serve(dir, prefix = '/deep/tools/studio/') {
+/**
+ * 0.12 (studio-12): the hub as it is in this checkout, over a suite packed earlier (no repack: a pack writes 2 GB). Every hub file the
+ * packer copies as it is (pack/suite.mjs HUB_FILES and hub/live/) comes from hub/, and index.html is the source template filled the way
+ * the packer fills it, with the packed page's suite, language list and icon version and this checkout's English words. The apps, the
+ * shared files and the other languages stay as they were packed. → (rel) => { type, body } | null, for serve(dir, prefix, { overlay }).
+ */
+export function hubOverlay(suiteDir) {
+  const packed = fs.readFileSync(path.join(suiteDir, 'index.html'), 'utf8');
+  const block = (id) => { const m = packed.match(new RegExp('<script type="application/json" id="' + id + '">([\\s\\S]*?)</script>')); if (!m) throw new Error('packed index.html has no #' + id); return m[1]; };
+  const icons = (packed.match(/assets\/vendor\/bootstrap-icons\/([^/]+)\//) || [])[1];
+  const en = JSON.parse(fs.readFileSync(path.join(STUDIO, 'hub/lang/en.json'), 'utf8'));
+  const embed = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
+  const lang = JSON.parse(block('cc-lang')); lang.strings = { ...lang.strings, ...en };
+  const langs = JSON.parse(block('studio-langs')); langs.en = { ...(langs.en || {}), ...en };
+  const suite = JSON.parse(block('studio-suite'));
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const fill = { LOCALE: 'en', TITLE: en['studio.name'], ICONS: icons, VERSION: suite.build === 'dev' ? en['tile.dev'] : suite.build, VERSION_KEY: suite.build === 'dev' ? 'tile.dev' : '',
+    EDITION_KEY: 'edition.browser', NOSCRIPT: en.noscript, LANG: embed(lang), LANGS: embed(langs), SUITE: embed(suite) };
+  const page = fs.readFileSync(path.join(STUDIO, 'hub/index.html'), 'utf8')
+    .replace(/\{\{([A-Z_]+)\}\}/g, (all, k) => { if (!(k in fill)) throw new Error('hub template: unknown {{' + k + '}}'); return /^(LANG|LANGS|SUITE)$/.test(k) ? fill[k] : esc(fill[k]); });
+  const ours = new Set(fs.readFileSync(path.join(STUDIO, 'pack/suite.mjs'), 'utf8').match(/const HUB_FILES = \[([^\]]+)\]/)[1].match(/'([^']+)'/g).map((s) => 'hub/' + s.slice(1, -1)));
+  for (const f of fs.readdirSync(path.join(STUDIO, 'hub/live'))) if (/\.(js|css)$/.test(f)) ours.add('hub/live/' + f);
+  return (rel) => {
+    if (rel === 'index.html') return { type: TYPES['.html'], body: page };
+    if (ours.has(rel)) return { type: TYPES[path.extname(rel)] || 'application/octet-stream', body: fs.readFileSync(path.join(STUDIO, rel)) };
+    return null;
+  };
+}
+
+/** Serve `dir` at `prefix` (e.g. /deep/tools/studio/). → {url, close(), seen[], outside[], setDown(bool)}. `overlay` (rel → {type, body} | null) answers first. */
+export function serve(dir, prefix = '/deep/tools/studio/', { overlay = null } = {}) {
   const seen = [], outside = [];
   let down = false;
   const srv = http.createServer((req, res) => {
@@ -33,6 +62,8 @@ export function serve(dir, prefix = '/deep/tools/studio/') {
     if (!u.pathname.startsWith(prefix)) { outside.push(u.pathname); res.writeHead(404); res.end(); return; }
     let rel = decodeURIComponent(u.pathname.slice(prefix.length));
     if (rel === '' || rel.endsWith('/')) rel += 'index.html';
+    const over = overlay ? overlay(rel) : null;
+    if (over) { res.writeHead(200, { 'Content-Type': over.type, 'Cache-Control': 'no-store' }); res.end(over.body); return; }
     const file = path.resolve(dir, rel);
     if (!file.startsWith(dir + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-store' });

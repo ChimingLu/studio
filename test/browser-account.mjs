@@ -8,11 +8,13 @@
  * card and the bar, kept for the next start and replaced when updated_at changes; the website links (system browser);
  * Not you signs out and forgets the picture.
  *
- *   node test/browser-account.mjs [--suite <packed suite>] [--shots <dir>]
+ *   node test/browser-account.mjs [--suite <packed suite>] [--hub-src] [--shots <dir>]
+ * --hub-src: this checkout's hub over that suite (lib.mjs hubOverlay), no repack. SD.2: the card is in Settings › Studio › Your account, so
+ * each start opens that section (#/account) before reading it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { serve, chromium, SUITE, ok, section, done } from './lib.mjs';
+import { serve, hubOverlay, chromium, SUITE, ok, section, done } from './lib.mjs';
 
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const DIR = path.resolve(arg('--suite', SUITE('dev')));
@@ -55,6 +57,11 @@ const stub = () => {
           const kind = sessionStorage.getItem('__avatar') || 'webp';
           return json(200, { user: { id: 7, ...user, email_verified: true, avatar: kind === 'none' ? null : { url: 'https://getcadcraft.com/avatar/7?v=1', url_64: '…', updated_at: sessionStorage.getItem('__avatar_at') || '2026-10-14T10:00:00Z' } }, organizations: [{ uuid: ws, name: 'Ana Example’s workspace', kind: 'team', role: 'owner', slug: 'ana-studio' }] });
         }
+        if (o.path === '/api/v1/me/web-link') {   // SD.1: the site's one-time address (off = a site without the endpoint)
+          window.__weblink = { method: o.method, body: o.body ? new TextDecoder().decode(o.body) : null };
+          if (sessionStorage.getItem('__weblink') === 'off') return json(404, null);
+          return json(200, { url: 'https://getcadcraft.com/continue/' + 'T'.repeat(43), expires_in: 60 });
+        }
         if (o.path.startsWith('/api/v1/me/avatar')) {
           const kind = sessionStorage.getItem('__avatar') || 'webp';
           if (kind === 'junk') return { status: 200, headers: {}, body: new TextEncoder().encode('<svg onload=alert(1)></svg>'), json: () => null };
@@ -66,7 +73,7 @@ const stub = () => {
   }) });
 };
 
-const srv = await serve(DIR);
+const srv = await serve(DIR, undefined, { overlay: process.argv.includes('--hub-src') ? hubOverlay(DIR) : null });
 const browser = await chromium();
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 950 } });
 await ctx.addInitScript(`(${stub})();`);
@@ -76,7 +83,8 @@ const hub = await ctx.newPage();
 hub.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 hub.on('pageerror', (e) => errors.push(e.message));
 const shot = async (n) => { if (SHOTS) await hub.screenshot({ path: path.join(SHOTS, n + '.png') }); };
-const ready = async () => { await hub.waitForSelector('html.studio-ready'); await hub.waitForTimeout(300); };
+// SD.2: the account card lives in Settings › Studio › Your account (a hub packed before 0.12 has it in the side panel: nothing to open)
+const ready = async () => { await hub.waitForSelector('html.studio-ready'); await hub.evaluate(() => { if (document.querySelector('[data-set-secpane="account"]')) location.hash = '#/account'; }); await hub.waitForTimeout(300); };
 
 try {
   section('Signed in already: no notice (SI.4)');
@@ -126,6 +134,18 @@ try {
   ok((await href('[data-site-teams]')).startsWith('https://getcadcraft.com/teams/ana-studio '), 'Teams → the workspace\'s team page (slug from /api/v1/me, as the site sends it)');
   ok((await href('[data-site-billing]')).startsWith('https://getcadcraft.com/teams/ana-studio/licenses '), 'License and billing → the team\'s licenses');
   ok(!/password|card|billing address/i.test(await hub.textContent('[data-account]')), 'Studio itself shows no billing or password fields');
+
+  section('SD.1: the website pages open signed in as Studio\'s account');
+  if (await hub.evaluate(() => !!document.querySelector('[data-set-secpane="account"]'))) {
+    const popup = async (sel) => { const [p] = await Promise.all([ctx.waitForEvent('page', { timeout: 5000 }).catch(() => null), hub.click(sel)]); const u = p ? p.url() : null; if (p) await p.close(); return u; };
+    ok((await popup('[data-site-account]')) === 'https://getcadcraft.com/continue/' + 'T'.repeat(43), 'Manage account: the one-time address the site gave, in a new window (the system browser in Studio)');
+    ok((await hub.evaluate(() => window.__weblink)).method === 'POST' && (await hub.evaluate(() => window.__weblink)).body === '{"path":"/account"}', 'asked for /account only');
+    await popup('[data-site-billing]');
+    ok((await hub.evaluate(() => window.__weblink)).body === '{"path":"/teams/ana-studio/licenses"}', 'License and billing asks for the team\'s licenses page');
+    await hub.evaluate(() => sessionStorage.setItem('__weblink', 'off'));
+    ok((await popup('[data-site-account]')) === 'https://getcadcraft.com/account', 'a site without the endpoint: the plain page, as before');
+    await hub.evaluate(() => sessionStorage.removeItem('__weblink'));
+  } else ok(true, '(a hub packed before SD.1: skipped)');
 
   section('Just signed in (SI.4)');
   await hub.click('[data-sign-out]');
