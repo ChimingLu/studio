@@ -58,6 +58,13 @@ $stage = sys_get_temp_dir() . '/cc-studio-' . bin2hex(random_bytes(4));
 @mkdir("$stage/devshell/site/core/classes", 0775, true);
 foreach (['render.php', 'stubs.php'] as $f) copy("$site/devshell/$f", "$stage/devshell/$f");
 copy("$pub/core/components/app-settings.inc", "$stage/devshell/site/core/components/app-settings.inc");
+// 0.12 (owner 2026-11-29): the start-up splash render.php prints in an edition of 0.12 or later, with its stylesheet and blueprint floor
+if (is_file("$pub/core/components/app-splash.inc")) {
+    copy("$pub/core/components/app-splash.inc", "$stage/devshell/site/core/components/app-splash.inc");
+    @mkdir("$stage/devshell/site/core/components/sheets", 0775, true); @mkdir("$stage/devshell/site/assets/css", 0775, true);
+    foreach (glob("$pub/core/components/sheets/*.svg.inc") ?: [] as $f) copy($f, "$stage/devshell/site/core/components/sheets/" . basename($f));
+    copy("$pub/assets/css/app-splash.css", "$stage/devshell/site/assets/css/app-splash.css");
+}
 copy("$pub/core/classes/Lang.php", "$stage/devshell/site/core/classes/Lang.php");
 $copyTree("$pub/assets/lang/shell", "$stage/devshell/site/assets/lang/shell");
 if (is_dir("$pub/assets/workspaces")) $copyTree("$pub/assets/workspaces", "$stage/devshell/site/assets/workspaces");   // the built-in layouts (0.7 WS.6) for workspaceConfig()

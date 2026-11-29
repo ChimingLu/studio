@@ -22,6 +22,7 @@ function studio_siblings(): array
 
 final class Catalog
 {
+    public const TRADEMARKS = ['CadCraft'];   // as the site's Catalog (app-splash.inc in a packed page, 0.12)
     /** The app this page runs, or one of the other apps (name only). */
     public static function app(string $slug): ?array
     {
